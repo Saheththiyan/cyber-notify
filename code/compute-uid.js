@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 
 return $input.all().map(item => {
-  const j = item.json;
-  const uid = crypto.createHash('sha256').update(j.uid_seed).digest('hex');
-  return { json: { ...j, uid } };
+  const { uid_seed, ...rest } = item.json;
+  const uid = crypto.createHash('sha256').update(uid_seed).digest('hex');
+  return { json: { ...rest, uid } };
 });
