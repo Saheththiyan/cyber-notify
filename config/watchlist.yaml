@@ -1,0 +1,35 @@
+# Tune this file to steer scoring toward what you personally care about.
+# Referenced by code/score.js — edit and re-run, no code changes needed.
+
+# +25 to an item's score if its product/title/description matches any of these
+# (case-insensitive substring match). Start broad, narrow once you see real traffic.
+vendors:
+  - cisco
+  - fortinet
+  - vmware
+  - microsoft
+  - windows
+  - linux kernel
+  - wordpress
+  - openssh
+  - apache
+  - nginx
+  - docker
+  - kubernetes
+
+# +15 to an item's score if it's tagged with one of these OWASP Top 10:2025
+# categories (see config/owasp-cwe-map.json for the CWE -> category mapping).
+# This is a *weight*, not a filter - items outside this list still score on
+# their other merits (KEV membership, EPSS, PoC availability, etc).
+owasp_priority:
+  - A01 # Broken Access Control
+  - A03 # Software Supply Chain Failures
+  - A05 # Injection
+
+# Scoring thresholds - also exposed as n8n workflow variables so they can be
+# tuned from the UI without editing the Code node.
+thresholds:
+  digest_score_min: 60
+  digest_max_items: 8
+  breaking_score_min: 90
+  breaking_max_per_day: 2
