@@ -12,13 +12,19 @@ doc.
 
 ## Status
 
-Scaffolding is built: compose file, Code node scripts (`code/`), config
-(`config/`), and the Gemini prompt (`prompts/summarize.md`) all exist and
-have been smoke-tested standalone (see "What's been verified" below). **The
-four n8n workflows themselves still need to be built in the n8n UI** by
-wiring these Code node scripts into the trigger/HTTP/Merge/Telegram nodes
-described in `PLAN.md`'s Architecture section - that's inherently a
-UI-building step, not something to hand-author as workflow JSON blindly.
+All four workflows (`collect`, `enrich+score`, `digest`, `breaking`) are
+built in the n8n UI and exported to `workflows/*.json`. WF-3's digest has
+been run live end-to-end - LLM summarization, MarkdownV2 formatting, and a
+real Telegram send - and confirmed working, including the OWASP-grouped
+message format from `PLAN.md`.
+
+**WF-1 currently only wires up the CISA KEV source.** The other
+`normalize-*.js` scripts (Exploit-DB, GitHub PoC, Metasploit, MSRC, HIBP,
+RSS feeds) exist in `code/` and are smoke-tested standalone, but aren't yet
+wired into the collect workflow's HTTP/RSS nodes - fanning out to the
+remaining sources is the next concrete step, following the same "add one
+source at a time, Continue on Fail, test with the per-node execute button"
+approach used for KEV.
 
 ## Quick start
 
@@ -77,8 +83,13 @@ as a checklist. Short version:
    `code/breaking-alert.js` -> Telegram `sendMessage`.
 
 Data table `items` columns: `uid` (unique), `source`, `title`, `url`, `cve`,
-`published`, `cvss`, `epss`, `in_kev`, `kev_date_added`, `has_poc`, `cwe`,
-`owasp`, `score`, `notified`, `created_at`.
+`product`, `description`, `published`, `cvss`, `epss`, `in_kev`,
+`kev_date_added`, `has_poc`, `cwe`, `in_cwe_top25`, `owasp`,
+`fallback_bucket`, `score`, `notified`, `breaking_sent`, `created_at`, plus
+`pwn_count` (HIBP only) and `stars` (GitHub PoC only, currently unused by
+any Code node). **`notified` and `breaking_sent` must default to `false` on
+insert, not `null`** - `code/compute-uid.js` sets both explicitly, since a
+`null` default breaks WF-3/WF-4's equality filters (`null` isn't `false`).
 
 Set **"Continue on Fail"** on every source-fetching node in WF-1 - a single
 feed going down (403, timeout, schema change) must not kill the run for the
@@ -127,8 +138,18 @@ not a validated number.
 - EPSS's API accepts a comma-joined CVE list and a `limit` query param
   above the default 100 - confirmed live, so `code/build-epss-query.js`'s
   one-call-per-run approach holds even on a heavy day.
+- WF-3 `digest` run live end-to-end against real KEV-sourced data: Gemini
+  correctly returned a JSON array of briefs (no markdown fences, "not
+  stated in source" used instead of guessing missing fields, as instructed),
+  `code/format-telegram.js` grouped items by OWASP category, capped at the
+  `digest_max_items: 8` limit, and chunked without ever splitting a single
+  item across two Telegram messages, and the message rendered correctly in
+  Telegram with MarkdownV2 parsing (including URLs, which need escaping
+  too - `code/format-telegram.js` and `code/breaking-alert.js` were fixed
+  for this after Telegram initially rejected unescaped `.`/`-` in URLs).
 
-None of this proves the n8n workflows work end-to-end yet - only the Code
-node logic they'll call has been proven correct in isolation. Building and
-running WF-1 through WF-4 in the n8n UI, and the tuning-loop verification
-step above, are still ahead.
+None of this proves multi-source collection or the breaking-alert rate
+limit work end-to-end yet - WF-1 is KEV-only so far, and WF-4 hasn't been
+exercised against a real score >= 90 item. Fanning WF-1 out to the
+remaining sources, and the multi-day tuning-loop verification step above,
+are still ahead.

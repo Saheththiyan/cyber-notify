@@ -10,7 +10,9 @@ Read [`PLAN.md`](./PLAN.md) for the full design rationale (why n8n, why these so
 
 ## Current status
 
-Scaffolding only: `docker-compose.yml`, `code/*.js` (Code node bodies), `config/`, and `prompts/summarize.md` exist and are smoke-tested standalone. **The four n8n workflows themselves are built in the n8n UI, not as hand-authored JSON** — `workflows/` is where exported workflow JSON goes after building/editing in the UI, and is currently empty. Do not attempt to hand-write n8n workflow JSON from scratch; the intended flow is: build/edit in the running n8n UI, then export to `workflows/*.json` to version it.
+All four workflows are built in the n8n UI and exported to `workflows/*.json` (`01-collect.json` … `04-breaking.json`). **The four n8n workflows themselves are built in the n8n UI, not as hand-authored JSON** — `workflows/` is where exported workflow JSON goes after building/editing in the UI. Do not attempt to hand-write n8n workflow JSON from scratch; the intended flow is: build/edit in the running n8n UI, then re-export to `workflows/*.json` after any change to keep it versioned.
+
+WF-3's digest has been run live end-to-end (LLM summarization → MarkdownV2 formatting → Telegram send) and confirmed working. **WF-1 currently only wires up the CISA KEV source** — the other normalize-*.js branches (Exploit-DB, GitHub PoC, Metasploit, MSRC, HIBP, RSS feeds) exist in `code/` but aren't yet wired into the collect workflow's HTTP/RSS nodes. Don't assume all 10 sources are live without checking the actual workflow.
 
 ## Architecture
 
@@ -21,7 +23,7 @@ Four n8n workflows, each a separate concern:
 - **WF-3 `digest`** (08:00 & 20:00) — Data table query (`score >= 60`, `notified = false`, limit 8) → Basic LLM Chain + Google Gemini Chat Model using `prompts/summarize.md` → `code/format-telegram.js` → Telegram `sendMessage` → mark rows notified.
 - **WF-4 `breaking`** — triggered from WF-2 when `score >= 90` and today's breaking-alert count is below `thresholds.breaking_max_per_day` → `code/breaking-alert.js` → Telegram `sendMessage`.
 
-State lives in a single n8n Data table `items`: `uid` (unique), `source`, `title`, `url`, `cve`, `published`, `cvss`, `epss`, `in_kev`, `kev_date_added`, `has_poc`, `cwe`, `owasp`, `score`, `notified`, `created_at`.
+State lives in a single n8n Data table `items`: `uid` (unique), `source`, `title`, `url`, `cve`, `product`, `description`, `published`, `cvss`, `epss`, `in_kev`, `kev_date_added`, `has_poc`, `cwe`, `in_cwe_top25`, `owasp`, `fallback_bucket`, `score`, `notified`, `breaking_sent`, `created_at`, plus `pwn_count` (HIBP breaches only) and `stars` (GitHub PoC only, currently unused). `notified` and `breaking_sent` must default to `false` on insert, not `null` — `code/compute-uid.js` sets both explicitly for this reason (a `null` default silently breaks WF-3/WF-4's `notified = false`/`breaking_sent = true` filters, since `null` isn't equal to `false` in Data table queries).
 
 ### Code node conventions (`code/`)
 
