@@ -1,0 +1,470 @@
+{
+  "name": "breaking",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": []
+        }
+      },
+      "id": "c055762a-8fe7-4141-a639-df2372f30060",
+      "typeVersion": 1.1,
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "position": [
+        272,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "breaking_sent",
+              "condition": "isTrue"
+            },
+            {
+              "keyName": "created_at",
+              "condition": "gte",
+              "keyValue": "={{ $now.startOf('day').toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        496,
+        352
+      ],
+      "id": "4c26c027-bdb0-41ab-b4e9-c78ef6eef684",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "21de0177-d6f6-4f90-b3fc-2902281e15b1",
+              "leftValue": "={{ $json.length }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        352
+      ],
+      "id": "40c1818f-19d9-4c3e-be40-15462ce32fff",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: a single item with score >= breaking_score_min (from score.js),\n// after the Data table lookup confirms today's breaking-alert count is\n// below thresholds.breaking_max_per_day. Formats one MarkdownV2 message -\n// no LLM call, speed matters more than polish for a \"this is on fire\" ping.\nconst MDV2_SPECIAL = /[_*[\\]()~`>#+\\-=|{}.!]/g;\nfunction escapeMdV2(s) {\n  return String(s ?? '').replace(MDV2_SPECIAL, '\\\\$&');\n}\n\nconst j = $('Execute Workflow Trigger').first().json;\nconst meta = [\n  j.cvss ? `CVSS ${j.cvss}` : null,\n  j.epss !== null ? `EPSS ${j.epss.toFixed(2)}` : null,\n  j.in_kev ? `KEV since ${j.kev_date_added}` : null,\n  j.has_poc ? 'PoC public' : null,\n].filter(Boolean).join(' · ');\n\nconst text = [\n  `🚨 *BREAKING* — score ${j.score}/100`,\n  '',\n  `*${escapeMdV2(j.cve || j.title)}* · ${escapeMdV2(j.product || '')}`,\n  escapeMdV2(meta),\n  '',\n  escapeMdV2((j.description || '').slice(0, 400)),\n  '',\n  `🔗 ${escapeMdV2(j.url)}`,\n].join('\\n');\n\nreturn [{ json: { text, uid: j.uid } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        256
+      ],
+      "id": "f8b51abd-afbf-4b67-8612-6d39f9eedcaf",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "chatId": "1064792057",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "MarkdownV2"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1168,
+        256
+      ],
+      "id": "edc0a4bd-f261-49e1-91d1-90b929a101dd",
+      "name": "Send a text message",
+      "webhookId": "a9e584dc-a3b7-45dc-88fb-cf452391c9cf",
+      "credentials": {
+        "telegramApi": {
+          "id": "i5ZEXVxkTh0r7dUB",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyValue": "={{ $('Get row(s)').item.json.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "in_kev": false,
+            "has_poc": false,
+            "in_cwe_top25": false,
+            "notified": true,
+            "breaking_sent": true
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "uid",
+              "displayName": "uid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cve",
+              "displayName": "cve",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "product",
+              "displayName": "product",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "published",
+              "displayName": "published",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cvss",
+              "displayName": "cvss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "epss",
+              "displayName": "epss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "in_kev",
+              "displayName": "in_kev",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "kev_date_added",
+              "displayName": "kev_date_added",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "has_poc",
+              "displayName": "has_poc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cwe",
+              "displayName": "cwe",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "in_cwe_top25",
+              "displayName": "in_cwe_top25",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "owasp",
+              "displayName": "owasp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fallback_bucket",
+              "displayName": "fallback_bucket",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "notified",
+              "displayName": "notified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pwn_count",
+              "displayName": "pwn_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "breaking_sent",
+              "displayName": "breaking_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stars",
+              "displayName": "stars",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1392,
+        256
+      ],
+      "id": "6ac2450b-62cd-4dec-91f9-e37ba062f107",
+      "name": "Update row(s)"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Update row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "9c40f129-8398-468e-bbc3-de0f1a2763fe",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
+  },
+  "nodeGroups": [],
+  "id": "iwv0SYNHkIbiqPse",
+  "tags": []
+}

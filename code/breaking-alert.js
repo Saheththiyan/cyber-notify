@@ -7,7 +7,7 @@ function escapeMdV2(s) {
   return String(s ?? '').replace(MDV2_SPECIAL, '\\$&');
 }
 
-const j = $input.first().json;
+const j = $('Execute Workflow Trigger').first().json;
 const meta = [
   j.cvss ? `CVSS ${j.cvss}` : null,
   j.epss !== null ? `EPSS ${j.epss.toFixed(2)}` : null,

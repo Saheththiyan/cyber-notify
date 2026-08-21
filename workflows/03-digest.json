@@ -1,0 +1,570 @@
+{
+  "name": "digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 8 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 0 20 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5c55d785-81d1-4bc6-abc6-eb875da139bc",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "=notified",
+              "condition": "isFalse"
+            },
+            {
+              "keyName": "=score",
+              "condition": "gte",
+              "keyValue": "60"
+            }
+          ]
+        },
+        "limit": 5
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        192,
+        0
+      ],
+      "id": "9c54a2e4-fba6-47ba-a756-5272ea517632",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "11a67757-42d5-4b9f-864d-989d8d4e1968",
+              "leftValue": "={{ $items().length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        416,
+        0
+      ],
+      "id": "bc0baf98-00a1-42ee-a9f8-4aeded752c2d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { items_json: JSON.stringify($input.all().map(i => i.json)) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -96
+      ],
+      "id": "08add9f1-c5d4-4724-a4c0-48e545b41314",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a security analyst writing a technical digest for an experienced\nengineer who wants attack-level detail, not marketing language.\n\nYou will receive a JSON array of vulnerability/breach items, each with:\ncve, title, product, description, url, cvss, epss, in_kev, kev_date_added,\nhas_poc, owasp, fallback_bucket, score.\n\nFor EACH item, write a brief with exactly these fields and return the whole\nthing as a single JSON array (no markdown fences, no prose outside the JSON):\n\n- cve, title, product, url, cvss, epss, in_kev, kev_date_added, has_poc,\n  owasp, fallback_bucket, score   (pass these through unchanged)\n- summary: 2-4 sentences covering (a) the attack vector - how does an\n  attacker actually reach and trigger this, (b) preconditions - auth\n  required? network position? user interaction?, (c) impact - what does a\n  successful exploit actually get them, (d) affected versions/products if\n  stated in the source description.\n- mitigation: one sentence - the patched version, or the workaround, or\n  \"no fix available yet\" if that's genuinely the case.\n\nRules:\n- If the source description does not state something (e.g. affected version\n  range), write \"not stated in source\" - never guess or infer a version,\n  patch status, or CVSS component that isn't in the input. A wrong technical\n  claim here is worse than an omission.\n- Do not invent URLs. Pass through the url field exactly as given.\n- Keep summary under ~60 words. This is a Telegram message, not a report.\n- Order items by score descending in the output array.\n\nInput items:\n\n{{ $json.items_json }}\n",
+        "messages": {
+          "messageValues": []
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        864,
+        -96
+      ],
+      "id": "c64d9d01-9675-426b-8872-753219bf5dae",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "modelName": "=models/gemini-3-flash-preview",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        864,
+        64
+      ],
+      "id": "fc40023c-c08c-43ba-9d39-f8056e4ac87f",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "ZKn4RXmI5VGqtrIR",
+          "name": "Google Gemini(PaLM) Api account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: the Basic LLM Chain's output - one item whose .text is a\n// JSON array of briefs (see prompts/summarize.md for the exact schema the\n// model is asked for). Groups by OWASP category, escapes MarkdownV2, and\n// splits into <=4096-char chunks (Telegram's hard message limit).\nconst CATEGORY_NAMES = {\n  A01: 'A01:2025 Broken Access Control',\n  A02: 'A02:2025 Security Misconfiguration',\n  A03: 'A03:2025 Software Supply Chain Failures',\n  A04: 'A04:2025 Cryptographic Failures',\n  A05: 'A05:2025 Injection',\n  A06: 'A06:2025 Insecure Design',\n  A07: 'A07:2025 Authentication Failures',\n  A08: 'A08:2025 Software or Data Integrity Failures',\n  A09: 'A09:2025 Security Logging and Alerting Failures',\n  A10: 'A10:2025 Mishandling of Exceptional Conditions',\n  'memory-safety': 'Memory Safety (non-web)',\n  crypto: 'Cryptographic (non-web)',\n  logic: 'Logic / Other (non-web)',\n  uncategorised: 'Uncategorised',\n};\n\nconst MDV2_SPECIAL = /[_*[\\]()~`>#+\\-=|{}.!]/g;\nfunction escapeMdV2(s) {\n  return String(s ?? '').replace(MDV2_SPECIAL, '\\\\$&');\n}\n\nfunction severityEmoji(score) {\n  if (score >= 90) return '🔴';\n  if (score >= 75) return '🟠';\n  return '🟡';\n}\n\nfunction renderItem(brief) {\n  const lines = [\n    `${severityEmoji(brief.score)} *${escapeMdV2(brief.cve || brief.title)}* · ${escapeMdV2(brief.product || '')}`,\n    escapeMdV2(\n      [\n        brief.cvss ? `CVSS ${brief.cvss}` : null,\n        brief.epss ? `EPSS ${brief.epss.toFixed(2)}` : null,\n        brief.in_kev ? `KEV since ${brief.kev_date_added}` : null,\n        brief.has_poc ? 'PoC public' : null,\n      ].filter(Boolean).join(' · ')\n    ),\n    '',\n    escapeMdV2(brief.summary),\n    '',\n    escapeMdV2(`→ ${brief.mitigation}`),\n    `🔗 ${escapeMdV2(brief.url)}`,\n  ];\n  return lines.join('\\n');\n}\n\n// Chunks at block boundaries (a heading or a whole item), never inside one -\n// blindly searching raw text for the nearest \"\\n\\n\" (the previous approach)\n// cuts items in half, since blank lines also appear *inside* a rendered\n// item (between meta/summary/mitigation), not just between items.\nfunction chunkBlocks(blocks, maxLen = 4096) {\n  const chunks = [];\n  let current = '';\n  for (const block of blocks) {\n    const candidate = current ? `${current}\\n\\n${block}` : block;\n    if (candidate.length > maxLen && current) {\n      chunks.push(current);\n      current = block;\n    } else {\n      current = candidate;\n    }\n  }\n  if (current) chunks.push(current);\n  return chunks;\n}\n\nconst llmOutput = $input.first().json;\nconst briefs = typeof llmOutput.text === 'string' ? JSON.parse(llmOutput.text) : llmOutput.text;\n\nconst byCategory = {};\nfor (const brief of briefs) {\n  const key = brief.owasp || brief.fallback_bucket || 'uncategorised';\n  byCategory[key] = byCategory[key] || [];\n  byCategory[key].push(brief);\n}\n\nconst blocks = [];\nfor (const [key, items] of Object.entries(byCategory)) {\n  blocks.push(`━━ ${escapeMdV2(CATEGORY_NAMES[key] || key)} ━━`);\n  for (const brief of items) blocks.push(renderItem(brief));\n}\n\nreturn chunkBlocks(blocks).map(text => ({ json: { text } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        -96
+      ],
+      "id": "22290f81-4203-4d72-97d8-964a373e0e38",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "chatId": "1064792057",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "MarkdownV2"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        -96
+      ],
+      "id": "57ff0fcf-0eae-4f9c-ad76-55327b09362b",
+      "name": "Send a text message",
+      "webhookId": "c48c1f56-84ef-4fec-80d1-eaae29a6a1d3",
+      "credentials": {
+        "telegramApi": {
+          "id": "i5ZEXVxkTh0r7dUB",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "uid",
+              "keyValue": "={{ $('Get row(s)').item.json.uid }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "in_kev": false,
+            "has_poc": false,
+            "in_cwe_top25": false,
+            "notified": true,
+            "breaking_sent": false,
+            "cvss": 0,
+            "epss": 0,
+            "score": 0,
+            "pwn_count": 0,
+            "stars": 0
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "uid",
+              "displayName": "uid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cve",
+              "displayName": "cve",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "product",
+              "displayName": "product",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "published",
+              "displayName": "published",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cvss",
+              "displayName": "cvss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "epss",
+              "displayName": "epss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "in_kev",
+              "displayName": "in_kev",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "kev_date_added",
+              "displayName": "kev_date_added",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "has_poc",
+              "displayName": "has_poc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "cwe",
+              "displayName": "cwe",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "in_cwe_top25",
+              "displayName": "in_cwe_top25",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "owasp",
+              "displayName": "owasp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "fallback_bucket",
+              "displayName": "fallback_bucket",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "notified",
+              "displayName": "notified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "pwn_count",
+              "displayName": "pwn_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "breaking_sent",
+              "displayName": "breaking_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stars",
+              "displayName": "stars",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        -96
+      ],
+      "id": "4f0758e2-2255-4a0e-ade2-a00fc2877655",
+      "name": "Update row(s)"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Update row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "d46f21fc-a1f8-411a-8297-c0bbd49b5634",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
+  },
+  "nodeGroups": [],
+  "id": "HzgeD6h4S9nVV8Md",
+  "tags": []
+}

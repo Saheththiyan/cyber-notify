@@ -1,0 +1,644 @@
+{
+  "name": "enrich+score",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        -48
+      ],
+      "id": "f9e5bd97-8cef-4501-89ce-c36f454ea5e2",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "score",
+              "condition": "isEmpty"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -16,
+        -48
+      ],
+      "id": "2a376e3f-6d52-4ef1-ac90-904b90cf6391",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: merged+deduped items (post compute-uid.js, pre-enrichment).\n// Output: a single item with a comma-joined CVE list, for one batched call\n// to api.first.org/data/v1/epss?cve=<list> instead of one request per item.\nconst cves = [...new Set($input.all().map(i => i.json.cve).filter(Boolean))];\nreturn [{ json: { cve_list: cves.join(',') } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        -48
+      ],
+      "id": "1d023261-4688-441d-a453-478b4bd8ce3e",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.first.org/data/v1/epss?cve={{ $json.cve_list }}&limit=500",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        432,
+        -48
+      ],
+      "id": "fdd0e71e-dc7e-4202-949c-e85620473db8",
+      "name": "EPSS Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: two inputs into this Code node -\n//   input 1 (main): the deduped items (post compute-uid.js)\n//   input 2: the EPSS API response ({data: [{cve, epss, ...}]})\n// Wire the EPSS HTTP Request node's output to input 2 with a Merge node set\n// to \"Combine\" beforehand, or reference $('EPSS Request').all() directly -\n// whichever is cleaner once you're building this in the UI.\nconst items = $('Get row(s)').all();\nconst epssResp = $input.first().json;\nconst epssByCve = Object.fromEntries((epssResp.data || []).map(d => [d.cve, parseFloat(d.epss)]));\n\nreturn items.map(item => ({\n  json: { ...item.json, epss: item.json.cve ? (epssByCve[item.json.cve] ?? null) : null },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -48
+      ],
+      "id": "7f5a2b0e-e5b3-47ae-8d83-ac3e9e6cb703",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        880,
+        -48
+      ],
+      "id": "42ac06a7-b4e1-4f01-98ab-edfff07fc1e7",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "amount": 6
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1088,
+        160
+      ],
+      "id": "744ae40e-c4d2-4e7c-95db-b185d02043ea",
+      "name": "Wait",
+      "webhookId": "5efd291e-cd61-418a-93da-78fde32aed7f"
+    },
+    {
+      "parameters": {
+        "url": "=https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={{ $json.cve }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        160
+      ],
+      "id": "80b1c926-afd8-4587-a3bf-c5811e405e4b",
+      "name": "NVD Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: one item's NVD 2.0 response (services.nvd.nist.gov/rest/json/cves/2.0\n// ?cveId=<cve>), called per-item inside a SplitInBatches loop with a Wait\n// node (6s if keyless, ~1s with an API key) - NVD rate-limits hard, and this\n// endpoint has no batch-by-list mode unlike EPSS. Merges CVSS+CWE onto the\n// item that came in from earlier in the pipeline (main input 1).\nconst item = $('Wait').first().json;\nconst nvdBody = $('NVD Request').first().json;\nconst cveData = (nvdBody.vulnerabilities || [])[0];\n\nif (!cveData) {\n  return [{ json: item }];\n}\n\nconst cve = cveData.cve;\nconst metrics = cve.metrics || {};\nconst cvssMetric = metrics.cvssMetricV31 || metrics.cvssMetricV30 || metrics.cvssMetricV2;\nconst cvss = cvssMetric ? cvssMetric[0].cvssData.baseScore : item.cvss;\n\nconst weaknesses = cve.weaknesses || [];\nconst primary = weaknesses.find(w => w.type === 'Primary') || weaknesses[0];\nconst cweDesc = primary && primary.description.find(d => /^CWE-\\d+$/.test(d.value));\nconst cwe = cweDesc ? cweDesc.value : item.cwe;\n\nreturn [{ json: { ...item, cvss, cwe } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        160
+      ],
+      "id": "ae8485cf-133d-4a57-b788-aeed9f34e17e",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items with a .cwe field populated (from MSRC directly, or from the\n// NVD backfill step for everything else). Adds .owasp (an A01-A10 code, or\n// null) and .fallback_bucket for items OWASP's web-app taxonomy doesn't\n// cover (appliance/kernel/firmware bugs) - see PLAN.md \"Categorisation\" for\n// why this is a tag, never a filter.\nconst fs = require('fs');\n\nconst owaspMap = JSON.parse(fs.readFileSync('/config/owasp-cwe-map.json', 'utf8'));\nconst cweTop25 = JSON.parse(fs.readFileSync('/config/cwe-top25.json', 'utf8')).rank;\n\nconst MEMORY_SAFETY_CWES = new Set(['CWE-787', 'CWE-125', 'CWE-416', 'CWE-476', 'CWE-122', 'CWE-121', 'CWE-120']);\nconst CRYPTO_CWES = new Set(['CWE-327', 'CWE-326', 'CWE-320', 'CWE-330', 'CWE-338']);\n\nfunction fallbackBucket(cwe) {\n  if (!cwe) return null;\n  if (MEMORY_SAFETY_CWES.has(cwe)) return 'memory-safety';\n  if (CRYPTO_CWES.has(cwe)) return 'crypto';\n  return 'logic';\n}\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const cwe = j.cwe;\n  const owasp = cwe && owaspMap[cwe] ? owaspMap[cwe] : null;\n\n  return {\n    json: {\n      ...j,\n      owasp,\n      in_cwe_top25: cwe ? cweTop25.includes(cwe) : false,\n      fallback_bucket: owasp ? null : fallbackBucket(cwe),\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        -144
+      ],
+      "id": "7fe472a3-3638-4241-a497-c0df92aa7f62",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items after owasp-tag.js (must have .cve, .cvss, .epss, .in_kev,\n// .kev_date_added, .has_poc, .owasp, .in_cwe_top25, .product, .description,\n// .pwn_count where applicable). Adds .score (0-100, additive rules below).\n// Thresholds/vendors/owasp_priority come from config/watchlist.yaml - see\n// PLAN.md \"Scoring\" for the rule rationale.\nconst fs = require('fs');\n\n// Minimal reader for watchlist.yaml's specific shape only (top-level list,\n// or nested key: value / key: - list). Not a general YAML parser.\nfunction parseWatchlist(text) {\n  const lines = text.split('\\n').map(l => l.replace(/#.*$/, '').trimEnd());\n  const result = {};\n  let currentKey = null;\n\n  for (const raw of lines) {\n    if (!raw.trim()) continue;\n    const topMatch = raw.match(/^(\\w+):\\s*$/);\n    const listItemMatch = raw.match(/^\\s+-\\s+(.+)$/);\n    const scalarMatch = raw.match(/^\\s+(\\w+):\\s*(.+)$/);\n\n    if (topMatch) {\n      currentKey = topMatch[1];\n      continue;\n    }\n    if (listItemMatch && currentKey) {\n      result[currentKey] = Array.isArray(result[currentKey]) ? result[currentKey] : [];\n      result[currentKey].push(listItemMatch[1].trim());\n      continue;\n    }\n    if (scalarMatch && currentKey) {\n      const [, key, val] = scalarMatch;\n      result[currentKey] = typeof result[currentKey] === 'object' && !Array.isArray(result[currentKey])\n        ? result[currentKey] : {};\n      const num = Number(val);\n      result[currentKey][key] = Number.isNaN(num) ? val : num;\n    }\n  }\n  return result;\n}\n\nconst watchlist = parseWatchlist(fs.readFileSync('/config/watchlist.yaml', 'utf8'));\nconst vendors = watchlist.vendors || [];\nconst owaspPriority = new Set(watchlist.owasp_priority || []);\n\nconst UNAUTH_RCE_REGEX = /unauthenticated.{0,40}(remote code execution|rce)|authentication bypass/i;\nconst LOCAL_PRIV_REGEX = /requires (local|physical) access|local attacker|high privileges? required/i;\n\nfunction daysAgo(dateStr) {\n  if (!dateStr) return Infinity;\n  return (Date.now() - new Date(dateStr).getTime()) / 86400000;\n}\n\nfunction scoreItem(j) {\n  let score = 0;\n\n  if (j.in_kev && daysAgo(j.kev_date_added) <= 14) score += 50;\n  if (j.epss !== null) {\n    if (j.epss >= 0.5) score += 30;\n    else if (j.epss >= 0.1) score += 20;\n  }\n  if (j.has_poc) score += 25;\n  if (j.cvss !== null) {\n    if (j.cvss >= 9.0) score += 20;\n    else if (j.cvss >= 7.0) score += 10;\n  }\n  const haystack = `${j.product || ''} ${j.title || ''}`.toLowerCase();\n  if (vendors.some(v => haystack.includes(v.toLowerCase()))) score += 25;\n\n  if (j.owasp && owaspPriority.has(j.owasp)) score += 15;\n  if (j.in_cwe_top25) score += 10;\n\n  if (j.pwn_count && j.pwn_count > 1_000_000) score += 20;\n\n  const desc = j.description || '';\n  if (UNAUTH_RCE_REGEX.test(desc)) score += 15;\n  if (LOCAL_PRIV_REGEX.test(desc)) score -= 15;\n\n  return Math.max(0, Math.min(100, score));\n}\n\nreturn $input.all().map(item => ({\n  json: { ...item.json, score: scoreItem(item.json) },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        -144
+      ],
+      "id": "46fa3b1d-8401-4287-abe6-01feb6d4bff0",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "oJxDZNjDQzlKilct",
+          "mode": "list",
+          "cachedResultName": "items",
+          "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "uid",
+              "keyValue": "={{ $json.uid }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {
+            "uid": "=uid",
+            "cvss": "=cvss",
+            "epss": "=epss",
+            "cwe": "=cwe",
+            "owsap": "=owasp",
+            "score": "=score"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "uid",
+              "displayName": "uid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "cve",
+              "displayName": "cve",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "published",
+              "displayName": "published",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "cvss",
+              "displayName": "cvss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "epss",
+              "displayName": "epss",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "in_kev",
+              "displayName": "in_kev",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "kev_date_added",
+              "displayName": "kev_date_added",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "has_poc",
+              "displayName": "has_poc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "cwe",
+              "displayName": "cwe",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "owsap",
+              "displayName": "owsap",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "notified",
+              "displayName": "notified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "product",
+              "displayName": "product",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "pwn_count",
+              "displayName": "pwn_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            },
+            {
+              "id": "stars",
+              "displayName": "stars",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1552,
+        -144
+      ],
+      "id": "d32009b0-44ce-445e-8fb0-cb092958112f",
+      "name": "Update row(s)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "76c729ec-bff9-4c7f-a3fb-87e97fe37ccc",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 90,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1776,
+        -144
+      ],
+      "id": "3b10a91b-a5a6-417f-822c-d09320b91e15",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "iwv0SYNHkIbiqPse",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/iwv0SYNHkIbiqPse",
+          "cachedResultName": "breaking"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2000,
+        -240
+      ],
+      "id": "3869b23e-6a6e-45a5-b57f-6d82e8549ad5",
+      "name": "Call 'breaking'"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "EPSS Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EPSS Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "NVD Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "NVD Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript4": {
+      "main": [
+        [
+          {
+            "node": "Update row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row(s)": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Call 'breaking'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "561e26ff-bf01-42e0-b934-c30434347b3d",
+  "meta": {
+    "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
+  },
+  "nodeGroups": [],
+  "id": "Q5iLN1lT3Ow9yoHB",
+  "tags": []
+}
