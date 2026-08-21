@@ -23,7 +23,7 @@ const text = [
   '',
   escapeMdV2((j.description || '').slice(0, 400)),
   '',
-  `🔗 ${j.url}`,
+  `🔗 ${escapeMdV2(j.url)}`,
 ].join('\n');
 
 return [{ json: { text, uid: j.uid } }];

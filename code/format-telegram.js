@@ -45,21 +45,28 @@ function renderItem(brief) {
     escapeMdV2(brief.summary),
     '',
     escapeMdV2(`→ ${brief.mitigation}`),
-    `🔗 ${brief.url}`,
+    `🔗 ${escapeMdV2(brief.url)}`,
   ];
   return lines.join('\n');
 }
 
-function chunkMessages(fullText, maxLen = 4096) {
+// Chunks at block boundaries (a heading or a whole item), never inside one -
+// blindly searching raw text for the nearest "\n\n" (the previous approach)
+// cuts items in half, since blank lines also appear *inside* a rendered
+// item (between meta/summary/mitigation), not just between items.
+function chunkBlocks(blocks, maxLen = 4096) {
   const chunks = [];
-  let remaining = fullText;
-  while (remaining.length > maxLen) {
-    let cut = remaining.lastIndexOf('\n\n', maxLen);
-    if (cut <= 0) cut = maxLen;
-    chunks.push(remaining.slice(0, cut));
-    remaining = remaining.slice(cut);
+  let current = '';
+  for (const block of blocks) {
+    const candidate = current ? `${current}\n\n${block}` : block;
+    if (candidate.length > maxLen && current) {
+      chunks.push(current);
+      current = block;
+    } else {
+      current = candidate;
+    }
   }
-  chunks.push(remaining);
+  if (current) chunks.push(current);
   return chunks;
 }
 
@@ -73,10 +80,10 @@ for (const brief of briefs) {
   byCategory[key].push(brief);
 }
 
-const sections = Object.entries(byCategory).map(([key, items]) => {
-  const heading = `━━ ${escapeMdV2(CATEGORY_NAMES[key] || key)} ━━`;
-  return [heading, ...items.map(renderItem)].join('\n\n');
-});
+const blocks = [];
+for (const [key, items] of Object.entries(byCategory)) {
+  blocks.push(`━━ ${escapeMdV2(CATEGORY_NAMES[key] || key)} ━━`);
+  for (const brief of items) blocks.push(renderItem(brief));
+}
 
-const fullText = sections.join('\n\n');
-return chunkMessages(fullText).map(text => ({ json: { text } }));
+return chunkBlocks(blocks).map(text => ({ json: { text } }));
