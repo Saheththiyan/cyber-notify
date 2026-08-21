@@ -48,12 +48,298 @@
     },
     {
       "parameters": {
+        "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        32
+      ],
+      "id": "51902515-1339-4a95-8345-69e267983bc2",
+      "name": "HTTP Request (KEV)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://exploit-db.com/rss.xml",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        240
+      ],
+      "id": "1098c42d-7678-4661-92e8-e74851f989b2",
+      "name": "HTTP Request (Exploit DB)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Exploit DB)'] ? $node['HTTP Request (Exploit DB)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        224
+      ],
+      "id": "6617c3ec-5721-4007-a0cc-b3ef802f027f",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/search/repositories?q=CVE-2026+in:name,description",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        480
+      ],
+      "id": "43960bbd-e028-4711-82fb-a8843b6df2a1",
+      "name": "HTTP Request (GitHub PoC)",
+      "retryOnFail": true,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CnB7wnZAgXgaktOi",
+          "name": "GitHub"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items from the GitHub repository-search HTTP Request node\n// (api.github.com/search/repositories?q=CVE-<year>+in:name,description).\n// Output: common item schema. Repos are noisy (empty/abandoned PoC dumps are\n// common) - score.js weights this signal lower than Exploit-DB/Metasploit.\nconst body = $input.first().json;\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn (body.items || [])\n  .map(repo => {\n    const text = `${repo.name} ${repo.description || ''}`;\n    const match = text.match(cveRegex);\n    if (!match) return null;\n\n    return {\n      json: {\n        source: 'github_poc',\n        uid_seed: `github_poc:${repo.full_name}`,\n        title: repo.full_name,\n        url: repo.html_url,\n        cve: match[0].toUpperCase(),\n        product: null,\n        description: repo.description || '',\n        published: repo.created_at,\n        in_kev: false,\n        has_poc: true,\n        cvss: null,\n        epss: null,\n        cwe: null,\n        stars: repo.stargazers_count,\n      },\n    };\n  })\n  .filter(Boolean);\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        464
+      ],
+      "id": "d1c6bc2e-ae15-4164-b195-90594fc0ae02",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/rapid7/metasploit-framework/commits?path=modules/exploits",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        736
+      ],
+      "id": "9e1e9351-3670-4955-9b37-451ec4d5e938",
+      "name": "HTTP Request (Metasploit)",
+      "retryOnFail": true,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "CnB7wnZAgXgaktOi",
+          "name": "GitHub"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items from api.github.com/repos/rapid7/metasploit-framework/commits\n// (HTTP Request node, param path=modules/exploits recommended to cut noise).\n// Output: common item schema. Only commits whose message mentions a CVE are\n// kept - a new Metasploit module for a named CVE is a strong \"about to be\n// mass-exploited\" signal.\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all()\n  .map(item => {\n    const j = item.json;\n    const match = (j.commit && j.commit.message || '').match(cveRegex);\n    if (!match) return null;\n\n    return {\n      json: {\n        source: 'metasploit',\n        uid_seed: `metasploit:${j.sha}`,\n        title: j.commit.message.split('\\n')[0],\n        url: j.html_url,\n        cve: match[0].toUpperCase(),\n        product: null,\n        description: j.commit.message,\n        published: j.commit.author.date,\n        in_kev: false,\n        has_poc: true,\n        cvss: null,\n        epss: null,\n        cwe: null,\n      },\n    };\n  })\n  .filter(Boolean);\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        720
+      ],
+      "id": "8c4cf83b-eadf-48f9-8ad6-370693f4aef1",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "url": "https://api.msrc.microsoft.com/cvrf/v3.0/updates",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        1696
+      ],
+      "id": "797c0ea2-f432-443e-83f8-701933c7cc24",
+      "name": "HTTP Request (MSRC Updates)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json;\nconst latest = body.value[body.value.length - 1];\nreturn [{ json: { latest_id: latest.ID } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1680
+      ],
+      "id": "b92301b1-1f89-498a-87c5-60ac9acf3ba9",
+      "name": "Code in JavaScript5"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{{ $json.latest_id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        704,
+        1680
+      ],
+      "id": "6860f713-00f4-4b3a-bf8f-0f2c7a15cc17",
+      "name": "HTTP Request (MSRC CVRF)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: the CVRF document body for the CURRENT month, e.g.\n// api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Aug\n// Get the current month's ID from api.msrc.microsoft.com/cvrf/v3.0/updates\n// (last item in \"value\") in a node upstream of this one - see README.\n// MSRC conveniently gives CVE, CWE and CVSS directly, no NVD lookup needed.\nconst body = $input.first().json;\n\nreturn (body.Vulnerability || [])\n  .filter(v => v.CVE)\n  .map(v => {\n    const scoreSet = (v.CVSSScoreSets || [])[0];\n    const cwe = (v.CWE || [])[0];\n\n    return {\n      json: {\n        source: 'msrc',\n        uid_seed: `msrc:${v.CVE}`,\n        title: v.Title && v.Title.Value,\n        url: `https://msrc.microsoft.com/update-guide/vulnerability/${v.CVE}`,\n        cve: v.CVE,\n        product: 'Microsoft',\n        description: (v.Notes.find(n => n.Title === 'Description') || {}).Value || '',\n        published: new Date().toISOString(),\n        in_kev: false,\n        has_poc: null,\n        cvss: scoreSet ? scoreSet.BaseScore : null,\n        epss: null,\n        cwe: cwe ? cwe.ID : null,\n      },\n    };\n  });\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        1664
+      ],
+      "id": "4f3e82d6-b1ec-4284-9af8-fd6c77ee15b6",
+      "name": "Code in JavaScript6"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: haveibeenpwned.com/api/v3/breaches response - a top-level JSON\n// array, which n8n's HTTP Request node auto-splits into one item per\n// breach, so $input.all() (not $input.first().json) is the full list here.\n// Output: common item schema, filtered to breaches added in the last 3 days\n// (the endpoint returns the full historical list, not just new ones - dedupe\n// against the Data table handles re-runs, this cuts the initial fan-out).\nconst breaches = $input.all().map(i => i.json);\nconst cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);\n\nreturn breaches\n  .filter(b => new Date(b.AddedDate) >= cutoff)\n  .map(b => ({\n    json: {\n      source: 'hibp',\n      uid_seed: `hibp:${b.Name}`,\n      title: `${b.Title} breach`,\n      url: `https://haveibeenpwned.com/PwnedWebsites#${b.Name}`,\n      cve: null,\n      product: b.Domain,\n      description: (b.Description || '').replace(/<[^>]+>/g, '').slice(0, 500),\n      published: b.AddedDate,\n      in_kev: false,\n      has_poc: null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n      pwn_count: b.PwnCount,\n    },\n  }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        960
+      ],
+      "id": "543027ec-9c98-4eba-86f5-dd9f244d72d5",
+      "name": "Code in JavaScript7"
+    },
+    {
+      "parameters": {
+        "url": "https://haveibeenpwned.com/api/v3/breaches",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        976
+      ],
+      "id": "2b3351ef-1826-480a-8a79-74e5355d2623",
+      "name": "HTTP Request (HIBP)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://feeds.feedburner.com/TheHackersNews",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        1216
+      ],
+      "id": "f72c5291-38fc-4aa9-ad9e-ccd3834c8e5a",
+      "name": "HTTP Request (Hacker News)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Hacker News)'] ? $node['HTTP Request (Hacker News)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1200
+      ],
+      "id": "99480860-151a-49a9-9311-bf35b5bcbcf4",
+      "name": "Code in JavaScript8"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Krebs)'] ? $node['HTTP Request (Krebs)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1456
+      ],
+      "id": "5641894c-662a-4ff1-901a-4f4c96aee0db",
+      "name": "Code in JavaScript9"
+    },
+    {
+      "parameters": {
+        "url": "https://krebsonsecurity.com/feed/",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        256,
+        1472
+      ],
+      "id": "b3ac7b28-a75b-4352-abc9-065fa4146a4a",
+      "name": "HTTP Request (Krebs)",
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 8
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1216,
+        752
+      ],
+      "id": "6cfb8a95-bd14-4435-8565-25ebb5b631aa",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
         "dataTableId": {
           "__rl": true,
           "value": "oJxDZNjDQzlKilct",
           "mode": "list",
           "cachedResultName": "items",
           "cachedResultUrl": "/projects/uELMV8pNpsBclxNI/datatables/oJxDZNjDQzlKilct"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "uid",
+              "keyValue": "={{ $json.uid }}"
+            }
+          ]
         },
         "columns": {
           "mappingMode": "autoMapInputData",
@@ -309,282 +595,7 @@
         848
       ],
       "id": "a7c81e3c-e8a1-44b5-a03c-2465df85ab1b",
-      "name": "Insert row"
-    },
-    {
-      "parameters": {
-        "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        16
-      ],
-      "id": "51902515-1339-4a95-8345-69e267983bc2",
-      "name": "HTTP Request (KEV)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "url": "https://exploit-db.com/rss.xml",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        224
-      ],
-      "id": "1098c42d-7678-4661-92e8-e74851f989b2",
-      "name": "HTTP Request (Exploit DB)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Exploit DB)'] ? $node['HTTP Request (Exploit DB)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        224
-      ],
-      "id": "6617c3ec-5721-4007-a0cc-b3ef802f027f",
-      "name": "Code in JavaScript2"
-    },
-    {
-      "parameters": {
-        "url": "https://api.github.com/search/repositories?q=CVE-2026+in:name,description",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBearerAuth",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        464
-      ],
-      "id": "43960bbd-e028-4711-82fb-a8843b6df2a1",
-      "name": "HTTP Request (GitHub PoC)",
-      "retryOnFail": true,
-      "credentials": {
-        "httpBearerAuth": {
-          "id": "CnB7wnZAgXgaktOi",
-          "name": "GitHub"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: items from the GitHub repository-search HTTP Request node\n// (api.github.com/search/repositories?q=CVE-<year>+in:name,description).\n// Output: common item schema. Repos are noisy (empty/abandoned PoC dumps are\n// common) - score.js weights this signal lower than Exploit-DB/Metasploit.\nconst body = $input.first().json;\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn (body.items || [])\n  .map(repo => {\n    const text = `${repo.name} ${repo.description || ''}`;\n    const match = text.match(cveRegex);\n    if (!match) return null;\n\n    return {\n      json: {\n        source: 'github_poc',\n        uid_seed: `github_poc:${repo.full_name}`,\n        title: repo.full_name,\n        url: repo.html_url,\n        cve: match[0].toUpperCase(),\n        product: null,\n        description: repo.description || '',\n        published: repo.created_at,\n        in_kev: false,\n        has_poc: true,\n        cvss: null,\n        epss: null,\n        cwe: null,\n        stars: repo.stargazers_count,\n      },\n    };\n  })\n  .filter(Boolean);\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        464
-      ],
-      "id": "d1c6bc2e-ae15-4164-b195-90594fc0ae02",
-      "name": "Code in JavaScript3"
-    },
-    {
-      "parameters": {
-        "url": "https://api.github.com/repos/rapid7/metasploit-framework/commits?path=modules/exploits",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpBearerAuth",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        720
-      ],
-      "id": "9e1e9351-3670-4955-9b37-451ec4d5e938",
-      "name": "HTTP Request (Metasploit)",
-      "retryOnFail": true,
-      "credentials": {
-        "httpBearerAuth": {
-          "id": "CnB7wnZAgXgaktOi",
-          "name": "GitHub"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: items from api.github.com/repos/rapid7/metasploit-framework/commits\n// (HTTP Request node, param path=modules/exploits recommended to cut noise).\n// Output: common item schema. Only commits whose message mentions a CVE are\n// kept - a new Metasploit module for a named CVE is a strong \"about to be\n// mass-exploited\" signal.\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all()\n  .map(item => {\n    const j = item.json;\n    const match = (j.commit && j.commit.message || '').match(cveRegex);\n    if (!match) return null;\n\n    return {\n      json: {\n        source: 'metasploit',\n        uid_seed: `metasploit:${j.sha}`,\n        title: j.commit.message.split('\\n')[0],\n        url: j.html_url,\n        cve: match[0].toUpperCase(),\n        product: null,\n        description: j.commit.message,\n        published: j.commit.author.date,\n        in_kev: false,\n        has_poc: true,\n        cvss: null,\n        epss: null,\n        cwe: null,\n      },\n    };\n  })\n  .filter(Boolean);\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        720
-      ],
-      "id": "8c4cf83b-eadf-48f9-8ad6-370693f4aef1",
-      "name": "Code in JavaScript4"
-    },
-    {
-      "parameters": {
-        "url": "https://api.msrc.microsoft.com/cvrf/v3.0/updates",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        1680
-      ],
-      "id": "797c0ea2-f432-443e-83f8-701933c7cc24",
-      "name": "HTTP Request (MSRC Updates)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "const body = $input.first().json;\nconst latest = body.value[body.value.length - 1];\nreturn [{ json: { latest_id: latest.ID } }];"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        1680
-      ],
-      "id": "b92301b1-1f89-498a-87c5-60ac9acf3ba9",
-      "name": "Code in JavaScript5"
-    },
-    {
-      "parameters": {
-        "url": "=https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{{ $json.latest_id }}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        704,
-        1680
-      ],
-      "id": "6860f713-00f4-4b3a-bf8f-0f2c7a15cc17",
-      "name": "HTTP Request (MSRC CVRF)"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: the CVRF document body for the CURRENT month, e.g.\n// api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Aug\n// Get the current month's ID from api.msrc.microsoft.com/cvrf/v3.0/updates\n// (last item in \"value\") in a node upstream of this one - see README.\n// MSRC conveniently gives CVE, CWE and CVSS directly, no NVD lookup needed.\nconst body = $input.first().json;\n\nreturn (body.Vulnerability || [])\n  .filter(v => v.CVE)\n  .map(v => {\n    const scoreSet = (v.CVSSScoreSets || [])[0];\n    const cwe = (v.CWE || [])[0];\n\n    return {\n      json: {\n        source: 'msrc',\n        uid_seed: `msrc:${v.CVE}`,\n        title: v.Title && v.Title.Value,\n        url: `https://msrc.microsoft.com/update-guide/vulnerability/${v.CVE}`,\n        cve: v.CVE,\n        product: 'Microsoft',\n        description: (v.Notes.find(n => n.Title === 'Description') || {}).Value || '',\n        published: new Date().toISOString(),\n        in_kev: false,\n        has_poc: null,\n        cvss: scoreSet ? scoreSet.BaseScore : null,\n        epss: null,\n        cwe: cwe ? cwe.ID : null,\n      },\n    };\n  });\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        928,
-        1680
-      ],
-      "id": "4f3e82d6-b1ec-4284-9af8-fd6c77ee15b6",
-      "name": "Code in JavaScript6"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: haveibeenpwned.com/api/v3/breaches response - a top-level JSON\n// array, which n8n's HTTP Request node auto-splits into one item per\n// breach, so $input.all() (not $input.first().json) is the full list here.\n// Output: common item schema, filtered to breaches added in the last 3 days\n// (the endpoint returns the full historical list, not just new ones - dedupe\n// against the Data table handles re-runs, this cuts the initial fan-out).\nconst breaches = $input.all().map(i => i.json);\nconst cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);\n\nreturn breaches\n  .filter(b => new Date(b.AddedDate) >= cutoff)\n  .map(b => ({\n    json: {\n      source: 'hibp',\n      uid_seed: `hibp:${b.Name}`,\n      title: `${b.Title} breach`,\n      url: `https://haveibeenpwned.com/PwnedWebsites#${b.Name}`,\n      cve: null,\n      product: b.Domain,\n      description: (b.Description || '').replace(/<[^>]+>/g, '').slice(0, 500),\n      published: b.AddedDate,\n      in_kev: false,\n      has_poc: null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n      pwn_count: b.PwnCount,\n    },\n  }));\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        960
-      ],
-      "id": "543027ec-9c98-4eba-86f5-dd9f244d72d5",
-      "name": "Code in JavaScript7"
-    },
-    {
-      "parameters": {
-        "url": "https://haveibeenpwned.com/api/v3/breaches",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        960
-      ],
-      "id": "2b3351ef-1826-480a-8a79-74e5355d2623",
-      "name": "HTTP Request (HIBP)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "url": "https://feeds.feedburner.com/TheHackersNews",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        1200
-      ],
-      "id": "f72c5291-38fc-4aa9-ad9e-ccd3834c8e5a",
-      "name": "HTTP Request (Hacker News)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Hacker News)'] ? $node['HTTP Request (Hacker News)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        1200
-      ],
-      "id": "99480860-151a-49a9-9311-bf35b5bcbcf4",
-      "name": "Code in JavaScript8"
-    },
-    {
-      "parameters": {
-        "jsCode": "// Input: items from an RSS Read node (Exploit-DB, The Hacker News, or Krebs).\n// Output: common item schema. Set the \"sourceName\" variable per-node before\n// pasting this (or read it from a Set node upstream) - see README.\nconst sourceName = $node['HTTP Request (Krebs)'] ? $node['HTTP Request (Krebs)'].json.sourceName : 'rss';\nconst cveRegex = /CVE-\\d{4}-\\d{4,7}/i;\n\nreturn $input.all().map(item => {\n  const j = item.json;\n  const text = `${j.title || ''} ${j.contentSnippet || j.content || ''}`;\n  const match = text.match(cveRegex);\n\n  return {\n    json: {\n      source: sourceName,\n      uid_seed: `${sourceName}:${j.link || j.guid}`,\n      title: j.title,\n      url: j.link,\n      cve: match ? match[0].toUpperCase() : null,\n      product: null,\n      description: (j.contentSnippet || j.content || '').slice(0, 500),\n      published: j.pubDate || j.isoDate,\n      in_kev: false,\n      has_poc: sourceName === 'exploitdb' ? true : null,\n      cvss: null,\n      epss: null,\n      cwe: null,\n    },\n  };\n});\n"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        480,
-        1456
-      ],
-      "id": "5641894c-662a-4ff1-901a-4f4c96aee0db",
-      "name": "Code in JavaScript9"
-    },
-    {
-      "parameters": {
-        "url": "https://krebsonsecurity.com/feed/",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        256,
-        1456
-      ],
-      "id": "b3ac7b28-a75b-4352-abc9-065fa4146a4a",
-      "name": "HTTP Request (Krebs)",
-      "retryOnFail": true,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "numberInputs": 8
-      },
-      "type": "n8n-nodes-base.merge",
-      "typeVersion": 3.2,
-      "position": [
-        1216,
-        752
-      ],
-      "id": "6cfb8a95-bd14-4435-8565-25ebb5b631aa",
-      "name": "Merge"
+      "name": "Upsert row(s)"
     }
   ],
   "pinData": {},
@@ -650,7 +661,7 @@
       "main": [
         [
           {
-            "node": "Insert row",
+            "node": "Upsert row(s)",
             "type": "main",
             "index": 0
           }
@@ -867,7 +878,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "11078d21-b5a6-4078-906d-36721c4706a8",
+  "versionId": "54c4718a-e25d-4bc1-88ba-32e954e0b20e",
   "meta": {
     "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
   },
