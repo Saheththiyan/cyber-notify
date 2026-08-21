@@ -1,4 +1,4 @@
-// Input: the Basic LLM Chain's output - one item whose .text/.output is a
+// Input: the Basic LLM Chain's output - one item whose .text is a
 // JSON array of briefs (see prompts/summarize.md for the exact schema the
 // model is asked for). Groups by OWASP category, escapes MarkdownV2, and
 // splits into <=4096-char chunks (Telegram's hard message limit).
@@ -64,7 +64,7 @@ function chunkMessages(fullText, maxLen = 4096) {
 }
 
 const llmOutput = $input.first().json;
-const briefs = typeof llmOutput.output === 'string' ? JSON.parse(llmOutput.output) : llmOutput.output;
+const briefs = typeof llmOutput.text === 'string' ? JSON.parse(llmOutput.text) : llmOutput.text;
 
 const byCategory = {};
 for (const brief of briefs) {
