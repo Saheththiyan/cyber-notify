@@ -2,17 +2,6 @@
   "name": "enrich+score",
   "nodes": [
     {
-      "parameters": {},
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        -240,
-        -48
-      ],
-      "id": "f9e5bd97-8cef-4501-89ce-c36f454ea5e2",
-      "name": "When clicking ‘Execute workflow’"
-    },
-    {
       "parameters": {
         "operation": "get",
         "dataTableId": {
@@ -74,7 +63,8 @@
       "id": "fdd0e71e-dc7e-4202-949c-e85620473db8",
       "name": "EPSS Request",
       "retryOnFail": true,
-      "waitBetweenTries": 3000
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -130,7 +120,8 @@
       "id": "80b1c926-afd8-4587-a3bf-c5811e405e4b",
       "name": "NVD Request",
       "retryOnFail": true,
-      "waitBetweenTries": 3000
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -477,21 +468,30 @@
       ],
       "id": "3869b23e-6a6e-45a5-b57f-6d82e8549ad5",
       "name": "Call 'breaking'"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -224,
+        -48
+      ],
+      "id": "5940b875-d693-4e93-960b-2eb29b7ceafb",
+      "name": "Schedule Trigger"
     }
   ],
   "pinData": {},
   "connections": {
-    "When clicking ‘Execute workflow’": {
-      "main": [
-        [
-          {
-            "node": "Get row(s)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Get row(s)": {
       "main": [
         [
@@ -630,6 +630,17 @@
           }
         ]
       ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -638,7 +649,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "12934c49-2bf8-49bf-8fd6-9478565d469a",
+  "versionId": "ccee306e-6526-4c29-bb10-a84642385079",
   "meta": {
     "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
   },
