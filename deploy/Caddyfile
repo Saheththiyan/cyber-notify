@@ -1,0 +1,19 @@
+# Caddy config for n8n behind automatic HTTPS.
+# $N8N_DOMAIN is injected from deploy/.env via docker-compose.yml.
+#
+# Caddy will obtain and renew a Let's Encrypt certificate for this domain
+# automatically, provided:
+#   - the domain's A record points at this VM's static IP, and
+#   - inbound 80 and 443 are open (GCP: "Allow HTTP/HTTPS traffic").
+
+{$N8N_DOMAIN} {
+	reverse_proxy n8n:5678 {
+		# n8n streams execution/editor updates over these; keep them alive.
+		flush_interval -1
+	}
+
+	encode gzip
+
+	# Uncomment to send TLS/issuance problems somewhere you'll see them:
+	# tls you@example.com
+}

@@ -1,0 +1,60 @@
+# Production compose for the GCP VM. Run from this directory:
+#   cd deploy && docker compose up -d
+#
+# Differences from the repo-root docker-compose.yml (which stays as the
+# local-dev setup):
+#   - n8n is NOT published to a host port; only Caddy talks to it, over the
+#     internal compose network.
+#   - Caddy terminates TLS on 80/443 with an automatic Let's Encrypt cert
+#     for $N8N_DOMAIN and reverse-proxies to n8n:5678.
+#   - n8n is told it lives behind an HTTPS proxy (N8N_PROTOCOL/WEBHOOK_URL/
+#     N8N_PROXY_HOPS) so generated URLs and secure cookies are correct.
+#
+# Config lives one level up in ../config and is mounted read-only, same as
+# the dev compose. Values come from deploy/.env (see deploy/.env.example).
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      - N8N_DOMAIN=${N8N_DOMAIN}
+    depends_on:
+      - n8n
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.35.3
+    restart: unless-stopped
+    # no ports: - reachable only as "n8n:5678" on the compose network
+    expose:
+      - "5678"
+    environment:
+      - N8N_HOST=${N8N_DOMAIN}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=https
+      - WEBHOOK_URL=https://${N8N_DOMAIN}/
+      - N8N_EDITOR_BASE_URL=https://${N8N_DOMAIN}/
+      - N8N_PROXY_HOPS=1
+      - N8N_SECURE_COOKIE=true
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+      - TZ=${TZ:-UTC}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - N8N_RUNNERS_ENABLED=true
+      # Lets Code nodes require('fs') to read /config - keep in sync with the
+      # dev compose. Without this, owasp-tag.js / score.js throw.
+      - NODE_FUNCTION_ALLOW_BUILTIN=fs,path,crypto
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../config:/config:ro
+
+volumes:
+  n8n_data:
+  caddy_data:
+  caddy_config:

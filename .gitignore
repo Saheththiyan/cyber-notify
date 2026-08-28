@@ -1,3 +1,4 @@
 .env
+deploy/.env
 n8n_data/
 *.log
