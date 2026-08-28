@@ -49,7 +49,7 @@
             }
           ]
         },
-        "limit": 5
+        "limit": 3
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
@@ -559,7 +559,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "d46f21fc-a1f8-411a-8297-c0bbd49b5634",
+  "versionId": "328a94eb-7bbe-46c1-882a-06b6e7f6989c",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"

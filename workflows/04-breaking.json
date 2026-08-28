@@ -3,9 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "workflowInputs": {
-          "values": []
-        }
+        "inputSource": "passthrough"
       },
       "id": "c055762a-8fe7-4141-a639-df2372f30060",
       "typeVersion": 1.1,
@@ -14,7 +12,8 @@
       "position": [
         272,
         352
-      ]
+      ],
+      "alwaysOutputData": false
     },
     {
       "parameters": {
@@ -48,7 +47,8 @@
         352
       ],
       "id": "4c26c027-bdb0-41ab-b4e9-c78ef6eef684",
-      "name": "Get row(s)"
+      "name": "Get row(s)",
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -62,7 +62,7 @@
           "conditions": [
             {
               "id": "21de0177-d6f6-4f90-b3fc-2902281e15b1",
-              "leftValue": "={{ $json.length }}",
+              "leftValue": "={{ $json.count }}",
               "rightValue": 2,
               "operator": {
                 "type": "number",
@@ -78,7 +78,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        720,
+        928,
         352
       ],
       "id": "40c1818f-19d9-4c3e-be40-15462ce32fff",
@@ -86,12 +86,12 @@
     },
     {
       "parameters": {
-        "jsCode": "// Input: a single item with score >= breaking_score_min (from score.js),\n// after the Data table lookup confirms today's breaking-alert count is\n// below thresholds.breaking_max_per_day. Formats one MarkdownV2 message -\n// no LLM call, speed matters more than polish for a \"this is on fire\" ping.\nconst MDV2_SPECIAL = /[_*[\\]()~`>#+\\-=|{}.!]/g;\nfunction escapeMdV2(s) {\n  return String(s ?? '').replace(MDV2_SPECIAL, '\\\\$&');\n}\n\nconst j = $('Execute Workflow Trigger').first().json;\nconst meta = [\n  j.cvss ? `CVSS ${j.cvss}` : null,\n  j.epss !== null ? `EPSS ${j.epss.toFixed(2)}` : null,\n  j.in_kev ? `KEV since ${j.kev_date_added}` : null,\n  j.has_poc ? 'PoC public' : null,\n].filter(Boolean).join(' · ');\n\nconst text = [\n  `🚨 *BREAKING* — score ${j.score}/100`,\n  '',\n  `*${escapeMdV2(j.cve || j.title)}* · ${escapeMdV2(j.product || '')}`,\n  escapeMdV2(meta),\n  '',\n  escapeMdV2((j.description || '').slice(0, 400)),\n  '',\n  `🔗 ${escapeMdV2(j.url)}`,\n].join('\\n');\n\nreturn [{ json: { text, uid: j.uid } }];\n"
+        "jsCode": "// Input: a single item with score >= breaking_score_min (from score.js),\n// after the Data table lookup confirms today's breaking-alert count is\n// below thresholds.breaking_max_per_day. Formats one MarkdownV2 message -\n// no LLM call, speed matters more than polish for a \"this is on fire\" ping.\nconst MDV2_SPECIAL = /[_*[\\]()~`>#+\\-=|{}.!]/g;\nfunction escapeMdV2(s) {\n  return String(s ?? '').replace(MDV2_SPECIAL, '\\\\$&');\n}\n\nconst j = $('When Executed by Another Workflow').first().json;\nconst meta = [\n  j.cvss ? `CVSS ${j.cvss}` : null,\n  Number.isFinite(j.epss) ? `EPSS ${j.epss.toFixed(2)}` : null,\n  j.in_kev ? `KEV since ${j.kev_date_added}` : null,\n  j.has_poc ? 'PoC public' : null,\n].filter(Boolean).join(' · ');\n\nconst text = [\n  `🚨 *BREAKING* — score ${j.score}/100`,\n  '',\n  `*${escapeMdV2(j.cve || j.title)}* · ${escapeMdV2(j.product || '')}`,\n  escapeMdV2(meta),\n  '',\n  escapeMdV2((j.description || '').slice(0, 400)),\n  '',\n  `🔗 ${escapeMdV2(j.url)}`,\n].join('\\n');\n\nreturn [{ json: { text, uid: j.uid } }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        944,
+        1152,
         256
       ],
       "id": "f8b51abd-afbf-4b67-8612-6d39f9eedcaf",
@@ -108,7 +108,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1168,
+        1376,
         256
       ],
       "id": "edc0a4bd-f261-49e1-91d1-90b929a101dd",
@@ -145,7 +145,12 @@
             "has_poc": false,
             "in_cwe_top25": false,
             "notified": true,
-            "breaking_sent": true
+            "breaking_sent": true,
+            "cvss": 0,
+            "epss": 0,
+            "score": 0,
+            "pwn_count": 0,
+            "stars": 0
           },
           "matchingColumns": [],
           "schema": [
@@ -388,11 +393,24 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1392,
+        1600,
         256
       ],
       "id": "6ac2450b-62cd-4dec-91f9-e37ba062f107",
       "name": "Update row(s)"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { count: $input.all().length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        352
+      ],
+      "id": "817dd5d5-111c-4e3e-97c1-46159a157981",
+      "name": "Code in JavaScript1"
     }
   ],
   "pinData": {},
@@ -412,7 +430,7 @@
       "main": [
         [
           {
-            "node": "If",
+            "node": "Code in JavaScript1",
             "type": "main",
             "index": 0
           }
@@ -451,6 +469,17 @@
           }
         ]
       ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -459,7 +488,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "9c40f129-8398-468e-bbc3-de0f1a2763fe",
+  "versionId": "01b37dc6-d416-4e5e-9da3-d2832af87a24",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"

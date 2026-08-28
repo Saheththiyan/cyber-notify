@@ -72,7 +72,9 @@
         -48
       ],
       "id": "fdd0e71e-dc7e-4202-949c-e85620473db8",
-      "name": "EPSS Request"
+      "name": "EPSS Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -126,7 +128,9 @@
         160
       ],
       "id": "80b1c926-afd8-4587-a3bf-c5811e405e4b",
-      "name": "NVD Request"
+      "name": "NVD Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000
     },
     {
       "parameters": {
@@ -634,7 +638,7 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "561e26ff-bf01-42e0-b934-c30434347b3d",
+  "versionId": "12934c49-2bf8-49bf-8fd6-9478565d469a",
   "meta": {
     "instanceId": "a2e89a854ef2bf07f2c48d32032028552100cde983e3391c5b0e28eff7f87cee"
   },
