@@ -12,7 +12,7 @@ Read [`PLAN.md`](./PLAN.md) for the full design rationale (why n8n, why these so
 
 All four workflows are built in the n8n UI and exported to `workflows/*.json` (`01-collect.json` … `04-breaking.json`). **The four n8n workflows themselves are built in the n8n UI, not as hand-authored JSON** — `workflows/` is where exported workflow JSON goes after building/editing in the UI. Do not attempt to hand-write n8n workflow JSON from scratch; the intended flow is: build/edit in the running n8n UI, then re-export to `workflows/*.json` after any change to keep it versioned.
 
-WF-3's digest has been run live end-to-end (LLM summarization → MarkdownV2 formatting → Telegram send) and confirmed working. **WF-1 currently only wires up the CISA KEV source** — the other normalize-*.js branches (Exploit-DB, GitHub PoC, Metasploit, MSRC, HIBP, RSS feeds) exist in `code/` but aren't yet wired into the collect workflow's HTTP/RSS nodes. Don't assume all 10 sources are live without checking the actual workflow.
+The project is **in production** — running on a GCP Compute Engine VM behind Caddy with automatic HTTPS (`deploy/` overlay; `deploy/DEPLOY.md` is the runbook). WF-3's digest has been run live end-to-end (LLM summarization → MarkdownV2 formatting → Telegram send) and confirmed working. WF-1 now wires up **all** sources — KEV, Exploit-DB, GitHub PoC, Metasploit, MSRC (Update Guide + monthly CVRF), HIBP, Hacker News, Krebs — each on its own Continue-on-Fail HTTP/RSS node. WF-1 runs hourly, WF-2 every 4 hours, WF-3 at 08:00 & 20:00. Still verify against the actual workflow JSON rather than assuming; the exported files carry `active: false` even though the live instance has them active.
 
 ## Architecture
 
